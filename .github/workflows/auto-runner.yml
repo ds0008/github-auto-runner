@@ -1,0 +1,48 @@
+name: Auto Runner
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run without merging PRs or creating issues"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-runner
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run unit tests
+        run: python -m unittest -v
+      - name: Run PR merge and capped issue cycle
+        env:
+          GH_PAT: ${{ secrets.AUTO_RUNNER_PAT }}
+          GH_OWNER: ds0008
+          TRUSTED_AUTHORS: AAD0098
+          MAX_OPEN_ISSUES_PER_REPO: "5"
+          MAX_ISSUES_PER_RUN: "10"
+          ALLOW_WORKFLOW_EDITS: "false"
+        run: |
+          if [ -z "$GH_PAT" ]; then
+            echo "ERROR: Secret AUTO_RUNNER_PAT is not configured."
+            exit 1
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python app.py --dry-run
+          else
+            python -c 'import json, os; from app import DEFAULT_REPOS, GitHubClient, _parse_csv, run_cycle; c = GitHubClient(os.environ["GH_PAT"]); r = run_cycle(c.request, owner=os.environ.get("GH_OWNER", "ds0008"), repos=_parse_csv(os.environ.get("GH_REPOS"), DEFAULT_REPOS), trusted_authors=set(_parse_csv(os.environ.get("TRUSTED_AUTHORS"), ["AAD0098"])), max_open_per_repo=int(os.environ.get("MAX_OPEN_ISSUES_PER_REPO", "5")), max_issues_per_run=int(os.environ.get("MAX_ISSUES_PER_RUN", "10")), allow_workflow_edits=os.environ.get("ALLOW_WORKFLOW_EDITS", "false").lower() == "true"); print(json.dumps(r, indent=2)); raise SystemExit(0 if r["ok"] else 1)'
+          fi
